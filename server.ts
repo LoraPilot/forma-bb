@@ -315,11 +315,11 @@ export function createPlugin(options: PluginOptions = {}) {
       if (!take) throw new Error("Forma job not found in this plugin. Make it with forma_generate first.");
       if (take.threadId !== a.threadId) throw new Error("That take belongs to another thread.");
       if (a.path != null) safeRelativePath(a.path); // fail before any network
-      const thread = (await bb.sdk.threads.get({ threadId: a.threadId })) as unknown as {
-        environmentPath: string | null;
-        environmentHostId: string | null;
+      const thread = (await bb.sdk.threads.get({ threadId: a.threadId, include: "environment" })) as unknown as {
+        environment?: { path: string | null; hostId: string | null } | null;
       };
-      const root = thread.environmentPath;
+      const environment = thread.environment;
+      const root = environment?.path;
       if (!root) throw new Error("This thread has no project checkout to save into.");
 
       // fresh 5-minute link, then a plain download (no key)
@@ -339,7 +339,7 @@ export function createPlugin(options: PluginOptions = {}) {
       const ext = EXT[mime ?? ""] ?? DEFAULT_EXT[take.kind];
       const rel = safeRelativePath(a.path ?? `assets/forma/${slug(take.prompt)}-${take.jobId.slice(0, 8)}.${ext}`);
       const written = await bb.sdk.files.write({
-        ...(thread.environmentHostId ? { hostId: thread.environmentHostId } : {}),
+        ...(environment?.hostId ? { hostId: environment.hostId } : {}),
         path: posix.join(root, rel),
         rootPath: root,
         content: Buffer.from(bytes).toString("base64"),

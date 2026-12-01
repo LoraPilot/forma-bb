@@ -1,21 +1,30 @@
-Keep a todo list beside the work it belongs to, in the sidebar and in
-your agent threads.
-
-## What you get
-
-- An **Example todos** page in the left sidebar that adds, completes, and
-  removes todos.
-- A `bb forma` command that does the same from a terminal.
-- Live updates, so a change made in one place reaches every open page at once.
+Ask your agent for an image or a video and **see the exact price before anything is spent**. Forma for bb adds one-click price approval, a running view of today's limit and a tab with your takes to every thread.
 
 ## How it works
 
-The todos live in this plugin's own storage on the BB server, one list per
-installation. Nothing leaves the machine, and the plugin needs no account, API
-key, or external service.
+The agent calls Forma through the plugin. A card replaces the composer with the model, the prompt, the **exact price** and what the day will read afterwards, for example `$0.07 of $2.00 today`. Approve with Enter or decline with Esc. Nothing is charged until you approve.
 
-## For agents
+The result appears in the reply at its real aspect ratio, with model and price. Video plays inline.
 
-The bundled skill tells an agent to read the list with `bb forma list`, add
-one todo at a time with `bb forma add`, and close finished work with
-`bb forma done`.
+## The Forma tab
+
+- Today's spending against your limit, and your balance
+- This thread's takes, newest first, with status and price
+- **Save to project** writes the file into the project and shows its path
+- **Use as reference** and **Open in Forma**
+- Optional auto-approve for small jobs: off, $0.05, $0.10, $0.25 or your own amount
+
+The tab opens by itself on the first take, and a small `Forma $0.84 / $2.00` chip above the composer opens it later.
+
+## Safe by default
+
+- The key you create in Forma has a **daily spending limit**. A key without one is refused.
+- When the limit or your balance is reached, the agent is told to stop. No card appears and nothing is charged.
+- The key stays on your bb server and never reaches the page or the agent.
+
+## Setup
+
+1. In Forma open Account, API keys, Connect, bb. You get a key with a $2 a day limit.
+2. Paste it into the Forma tab.
+
+Tested with bb 0.49.

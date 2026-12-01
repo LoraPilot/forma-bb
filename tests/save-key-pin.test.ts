@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { JOB, KEY, balance, completed, generate, model, quote, setup, takesOf, textOf } from "./helpers.ts";
 
-const thread = { environmentPath: "/work/site", environmentHostId: "host-1" };
+const thread = { environment: { path: "/work/site", hostId: "host-1" } };
 const withFiles = (write: (a: any) => any) => ({
   threads: { get: async () => thread },
   files: { write },
