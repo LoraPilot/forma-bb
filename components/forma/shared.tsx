@@ -136,6 +136,8 @@ export function TakeMedia({ take, className }: { take: Take; className?: string 
         <Icon name={take.kind === "video" ? "Film" : "Image"} className="size-4" /> No preview kept
       </div>
     );
+  if (take.kind === "audio")
+    return <audio src={src} controls preload="metadata" onError={() => setBroken(true)} className={cn("w-full", className)} />;
   return take.kind === "video" ? (
     <video
       src={src}

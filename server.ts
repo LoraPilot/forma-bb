@@ -80,7 +80,7 @@ export const rpcContract = defineRpcContract({
   status: { input: z.object({}), output: statusSchema },
   /** Validates the key against Forma before saving; refuses 401s and keys without a limit. */
   set_key: {
-    input: z.object({ apiKey: z.string().min(1), formaUrl: z.string().optional() }),
+    input: z.object({ apiKey: z.string().min(1) }),
     output: mutation.extend({ budget: budgetSchema.nullable() }),
   },
   /** 0..key limit, at most 100 (= $1). */
@@ -245,7 +245,7 @@ export function createPlugin(options: PluginOptions = {}) {
         ...take,
         status,
         priceCents: s.priceCents ?? take.priceCents,
-        error: status === "failed" ? (s.error ?? "Forma couldn't finish this job.") : null,
+        error: status === "failed" ? (s.error ?? "Forma couldn't finish this job.") : status === "unknown" ? take.error : null,
       };
       if (status === "completed") {
         if (res.preview) store.putMedia(take.jobId, "preview", res.preview.mimeType, Buffer.from(res.preview.data, "base64"));
@@ -269,9 +269,11 @@ export function createPlugin(options: PluginOptions = {}) {
         return { takes, budget: s.budget, error: s.configured ? s.error : null, autoApproveUnderCents: config.autoApproveUnderCents };
       },
 
-      set_key: async ({ apiKey, formaUrl }) => {
+      // The address is only a CLI setting (`bb plugin config forma set formaUrl …`), never an RPC input,
+      // so nothing in the UI can send a key elsewhere.
+      set_key: async ({ apiKey }) => {
         try {
-          const url = normalizeFormaUrl(formaUrl ?? config.formaUrl);
+          const url = normalizeFormaUrl(config.formaUrl);
           const b = await getBalance(forma, { apiKey: apiKey.trim(), formaUrl: url });
           if (b.limitCents == null) return { ok: false, error: NO_LIMIT_MESSAGE, budget: null };
           config = await settings.experimental_set({ apiKey: apiKey.trim(), formaUrl: url });
@@ -393,6 +395,7 @@ export function createPlugin(options: PluginOptions = {}) {
         let bal: BalanceView | undefined;
         let take: StoredTake | undefined;
         let approvedBy: Take["approvedBy"] = "auto";
+        let submitted = false;
         try {
           const model = (await forma.call("get_model", { modelId }, undefined, signal)).structured;
           const quote = (await forma.call("quote", { modelId, workflow, prompt, ...(inputs ? { inputs } : {}) }, undefined, signal)).structured as {
@@ -405,7 +408,9 @@ export function createPlugin(options: PluginOptions = {}) {
           const refusal = checkAffordable(bal, price);
           if (refusal) return text(refusal.text, true); // no card: it could never be approved
 
-          if (price < config.autoApproveUnderCents) {
+          // The cap is applied here, where money is spent: the stored setting can be edited by hand.
+          const autoUnder = Math.min(config.autoApproveUnderCents, 100, bal.limitCents ?? 0);
+          if (price < autoUnder) {
             approvedBy = "auto";
           } else {
             const payload: ApprovalPayload = {
@@ -442,6 +447,7 @@ export function createPlugin(options: PluginOptions = {}) {
 
           // The cap is exactly the approved price: Forma refuses anything above it.
           let res: McpResult;
+          submitted = true;
           try {
             res = await forma.call("generate", { quoteId: quote.quoteId, maxCostCents: price }, undefined, signal);
           } catch (e) {
@@ -478,6 +484,9 @@ export function createPlugin(options: PluginOptions = {}) {
             if (signal.aborted) return text(take ? `Stopped waiting. The job keeps running in Forma; check it later with forma_job ${take.jobId}.` : "Stopped before anything was charged.", true);
             throw e;
           }
+          // A transport failure after submitting may still have started the job: never invite a retry.
+          if (submitted && !take && (e.code === "NETWORK" || e.code === "INTERNAL"))
+            return text(`Forma didn't answer after the job was sent, so it may be running. Don't retry; check the Forma tab or ask the person to look in Forma. (${e.code})`, true);
           return text(refusalText(e, { balance: bal, priceCents: price }), true);
         }
       },
@@ -510,11 +519,12 @@ export function createPlugin(options: PluginOptions = {}) {
       description: "Check a Forma job by id (status, price, a fresh file link) and update its card. Use it for a job that was still running.",
       presentation: { label: { pending: "Checking Forma job", completed: "Checked Forma job" } },
       parameters: z.object({ jobId: z.string() }),
-      async execute({ jobId }) {
+      async execute({ jobId }, { threadId }) {
         if (!config.apiKey) return text("Add your Forma key in the Forma tab.", true);
+        const take = store.getTake(jobId);
+        if (!take || take.threadId !== threadId) return text("That job wasn't made in this thread.", true);
         try {
           const res = await forma.call("get_job", { jobId });
-          const take = store.getTake(jobId);
           const updated = take ? await applyJob(take, res) : null;
           const line = updated ? `\n::forma-take{job="${jobId}"}` : "";
           return {

@@ -165,3 +165,29 @@ test("no key: tools say so without calling Forma", async () => {
   assert.equal(forma.calls.length, 0);
   assert.equal(h.needsConfigurationMessages.length, 1);
 });
+
+test("auto-approve: a hand-edited setting above $1 or the key's limit still asks", async () => {
+  const { h, forma } = await setup(base(150, { get_balance: () => balance({ limit: 500 }) }), { settings: { autoApproveUnderCents: 500 } });
+  const run = h.behavior.callAgentTool("forma_generate", { modelId: "seedream", prompt: "x" });
+  await until(() => h.inspection.pendingInteractions.length > 0);
+  assert.equal(forma.callsTo("generate").length, 0);
+  h.behavior.cancelInteraction((h.inspection.pendingInteractions[0] as any).id);
+  await run;
+});
+
+test("a transport failure after submitting never invites a retry", async () => {
+  const { h } = await setup(base(5, { generate: () => { throw new Error("socket hang up"); } }));
+  const result: any = await generate(h, {}, { approved: true });
+  assert.equal(result.isError, true);
+  assert.match(textOf(result), /may be running\. Don't retry/);
+  assert.doesNotMatch(textOf(result), /try again/);
+});
+
+test("forma_job only reads jobs made in this thread", async () => {
+  const { h } = await setup(base(5, { get_job: () => completed(5) }));
+  await generate(h, {}, { approved: true });
+  const other: any = await h.behavior.callAgentTool("forma_job", { jobId: JOB }, { threadId: "thread-other" });
+  assert.equal(other.isError, true);
+  const own: any = await h.behavior.callAgentTool("forma_job", { jobId: JOB });
+  assert.ok(!own.isError);
+});
