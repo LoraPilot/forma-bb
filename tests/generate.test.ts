@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { JOB, KEY, PNG, balance, completed, generate, model, ok, quote, refuse, setup, takesOf, textOf, until } from "./helpers.ts";
+import { JOB, KEY, PNG, balance, completed, fakeForma, generate, model, ok, quote, refuse, setup, takesOf, textOf, until } from "./helpers.ts";
 
 const base = (cents: number, extra: Record<string, any> = {}) => ({
   get_model: () => model(),
@@ -190,4 +190,17 @@ test("forma_job only reads jobs made in this thread", async () => {
   assert.equal(other.isError, true);
   const own: any = await h.behavior.callAgentTool("forma_job", { jobId: JOB });
   assert.ok(!own.isError);
+});
+
+test("a 5xx after submitting never invites a retry either", async () => {
+  const inner = fakeForma(base(5));
+  const fetch = (async (input: any, init?: RequestInit) =>
+    init?.body && JSON.parse(String(init.body)).params?.name === "generate"
+      ? new Response("bad gateway", { status: 502 })
+      : inner.fetch(input, init)) as typeof globalThis.fetch;
+  const { h } = await setup({}, { plugin: { fetch } });
+  const result: any = await generate(h, {}, { approved: true });
+  assert.equal(result.isError, true);
+  assert.match(textOf(result), /may be running\. Don't retry/);
+  assert.doesNotMatch(textOf(result), /try again/);
 });

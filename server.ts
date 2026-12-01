@@ -481,11 +481,12 @@ export function createPlugin(options: PluginOptions = {}) {
           return describe(take, res, signal.aborted);
         } catch (e) {
           if (!(e instanceof FormaError)) {
-            if (signal.aborted) return text(take ? `Stopped waiting. The job keeps running in Forma; check it later with forma_job ${take.jobId}.` : "Stopped before anything was charged.", true);
+            if (signal.aborted) return text(take ? `Stopped waiting. The job keeps running in Forma; check it later with forma_job ${take.jobId}.` : submitted ? "Stopped while the job was being sent; it may be running in Forma. Don't retry." : "Stopped before anything was charged.", true);
             throw e;
           }
           // A transport failure after submitting may still have started the job: never invite a retry.
-          if (submitted && !take && (e.code === "NETWORK" || e.code === "INTERNAL"))
+          // RATE_LIMITED answers before any tool runs, so it alone is safe to retry.
+          if (submitted && !take && e.retryable && e.code !== "RATE_LIMITED")
             return text(`Forma didn't answer after the job was sent, so it may be running. Don't retry; check the Forma tab or ask the person to look in Forma. (${e.code})`, true);
           return text(refusalText(e, { balance: bal, priceCents: price }), true);
         }
