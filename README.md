@@ -25,7 +25,7 @@ Then open the **Forma** tab in any thread (Ctrl+J, or the sparkle icon) and add 
 
 ## The key
 
-1. In Forma open **Account → API keys → Connect → bb**. It creates a key with a **$2 a day** limit by default; you can change the amount.
+1. In Forma open **Account → API keys** and create a key with a spending limit per 24 hours. **$2 a day** is a good start; you can change it later.
 2. Paste it into the Forma tab (or the plugin's page under Settings → Forma) and press **Save key**.
 
 The plugin checks the key with Forma before it saves it, and refuses a key without a spending limit or one Forma doesn't know.

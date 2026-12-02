@@ -64,7 +64,7 @@ test("key setup: refuses a key without a limit and a 401, saves a limited one, n
   const noLimit = await setup({ get_balance: () => balance({ limit: null }) }, { settings: { apiKey: "" } });
   const r1: any = await noLimit.h.behavior.callRpc("set_key", { apiKey: "forma_new" });
   assert.equal(r1.ok, false);
-  assert.equal(r1.error, "This key has no spending limit. Create one with a daily limit in Forma → Account → API keys → Connect → bb.");
+  assert.equal(r1.error, "This key has no spending limit. Create one with a daily limit in Forma → Account → API keys.");
 
   const bad = await setup({ get_balance: () => balance() }, { settings: { apiKey: "" } });
   const r2: any = await bad.h.behavior.callRpc("set_key", { apiKey: "bad-key" });

@@ -48,9 +48,9 @@ export function KeySetup({ formaUrl, problem, compact }: { formaUrl: string; pro
             rel="noreferrer"
             className="text-foreground underline underline-offset-2"
           >
-            Create a bb key in Forma
+            Create a key in Forma
           </a>
-          : Account → API keys → Connect → bb. It gets a $2 a day limit.
+          : Account → API keys → New key, with a daily spending limit ($2 a day is plenty).
         </li>
         <li>Paste it here.</li>
       </ol>

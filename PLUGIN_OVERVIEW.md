@@ -24,7 +24,7 @@ The tab opens by itself on the first take, and a small `Forma $0.84 / $2.00` chi
 
 ## Setup
 
-1. In Forma open Account, API keys, Connect, bb. You get a key with a $2 a day limit.
+1. In Forma open Account, API keys, and create a key with a daily spending limit. $2 a day is a good start.
 2. Paste it into the Forma tab.
 
 Tested with bb 0.49.

@@ -169,7 +169,7 @@ export function createPlugin(options: PluginOptions = {}) {
       apiKey: {
         type: "string",
         label: "Forma API key",
-        description: "Added in the Forma tab. Create one with a daily limit in Forma → Account → API keys → Connect → bb.",
+        description: "Added in the Forma tab. Create one with a daily limit in Forma → Account → API keys.",
         secret: true,
       },
       formaUrl: { type: "string", label: "Forma address", default: "https://forma.cam" },

@@ -117,7 +117,7 @@ export async function getBalance(client: FormaClient, override?: FormaConfig): P
 }
 
 export const NO_LIMIT_MESSAGE =
-  "This key has no spending limit. Create one with a daily limit in Forma → Account → API keys → Connect → bb.";
+  "This key has no spending limit. Create one with a daily limit in Forma → Account → API keys.";
 
 /** Plain wording for a refusal; the code stays in the text so the agent can act on it. */
 export function refusalText(error: FormaError, ctx?: { balance?: BalanceView; priceCents?: number }): string {
