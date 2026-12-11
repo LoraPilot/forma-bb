@@ -49,7 +49,7 @@ export function fakeForma(tools: Record<string, Handler>, media: Record<string, 
 }
 
 export const model = (o: any = {}) => ok({ id: "seedream", name: "Seedream 4.0", kind: "image", workflows: ["text-to-image"], inputs: [], ...o });
-export const quote = (cents: number) => ok({ quoteId: "q-1", requestId: "r-1", priceCents: cents, price: `$${(cents / 100).toFixed(2)}`, expires: "soon" });
+export const quote = (cents: number, quoteId = "q-1", expires = new Date(Date.now() + 600_000).toISOString()) => ok({ quoteId, requestId: "r-1", priceCents: cents, price: `$${(cents / 100).toFixed(2)}`, expires });
 export const image = () => ({ type: "image", data: PNG, mimeType: "image/jpeg" });
 export const completed = (cents: number, extra: any = {}, content: any[] = [image()]) =>
   ok({ jobId: JOB, status: "COMPLETED", priceCents: cents, price: `$${(cents / 100).toFixed(2)}`, asset: `asset:${JOB}`, url: "https://media.example/file", ...extra }, content);

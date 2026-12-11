@@ -386,7 +386,7 @@ export function createPlugin(options: PluginOptions = {}) {
       parameters: z.object({
         modelId: z.string().describe("A model id from forma_models"),
         prompt: z.string().min(1).max(4000),
-        workflow: z.string().default("text-to-image"),
+        workflow: z.string().optional().describe("Required when the model supports multiple workflows"),
         inputs: z.record(z.string(), z.unknown()).optional(),
       }),
       async execute({ modelId, prompt, workflow, inputs }, { threadId, signal }) {
@@ -398,69 +398,90 @@ export function createPlugin(options: PluginOptions = {}) {
         let submitted = false;
         try {
           const model = (await forma.call("get_model", { modelId }, undefined, signal)).structured;
-          const quote = (await forma.call("quote", { modelId, workflow, prompt, ...(inputs ? { inputs } : {}) }, undefined, signal)).structured as {
-            quoteId: string;
-            priceCents: number;
-            price: string;
-          };
-          price = quote.priceCents;
-          bal = await balance();
-          const refusal = checkAffordable(bal, price);
-          if (refusal) return text(refusal.text, true); // no card: it could never be approved
-
-          // The cap is applied here, where money is spent: the stored setting can be edited by hand.
-          const autoUnder = Math.min(config.autoApproveUnderCents, 100, bal.limitCents ?? 0);
-          if (price < autoUnder) {
-            approvedBy = "auto";
-          } else {
-            const payload: ApprovalPayload = {
-              modelName: model.name,
-              modelId,
-              workflow,
-              kind: model.kind,
-              prompt,
-              priceCents: price,
-              budget: toBudget(bal),
-              after: {
-                spentCents: bal.spentCents + price,
-                leftCents: (bal.leftCents ?? 0) - price,
-                balanceCents: bal.availableCents - price,
-              },
-            };
-            const answer = await bb.ui.requestInput(
-              {
-                threadId,
-                rendererId: "approve-price",
-                title: `${model.name} · ${quote.price}`,
-                payload,
-                presentation: { label: { pending: `Waiting for approval of ${quote.price}`, completed: `Approved ${quote.price}` } },
-                describeSubmission: (value) => ({
-                  title: (value as { approved?: boolean })?.approved ? `Approved ${quote.price} for ${model.name}` : "Declined",
-                }),
-              },
-              { signal },
-            );
-            if (answer.outcome !== "submitted" || !(answer.value as { approved?: boolean } | null)?.approved)
-              return text("Declined. Nothing was charged. Don't retry unless the person asks.", true);
-            approvedBy = "person";
+          if (workflow === undefined) {
+            const workflows: string[] = model.workflows;
+            if (!workflows.length) return text("This model has no available workflows.", true);
+            if (workflows.length > 1) return text(`Choose a workflow for ${model.name}: ${workflows.join(", ")}.`, true);
+            workflow = workflows[0]!;
           }
-
-          // The cap is exactly the approved price: Forma refuses anything above it.
+          const quoteArgs = { modelId, workflow, prompt, ...(inputs ? { inputs } : {}) };
+          let requestId: string | undefined;
           let res: McpResult;
-          submitted = true;
-          try {
-            res = await forma.call("generate", { quoteId: quote.quoteId, maxCostCents: price }, undefined, signal);
-          } catch (e) {
-            if (e instanceof FormaError && e.code === "UNKNOWN_OUTCOME" && typeof e.extra.jobId === "string") {
-              const stuck: StoredTake = {
-                jobId: e.extra.jobId, threadId, modelId, modelName: model.name, prompt, workflow, kind: model.kind,
-                priceCents: price, status: "unknown", createdAt: Date.now(), approvedBy, savedPath: null,
-                error: refusalText(e),
+          for (;;) {
+            const quote = (await forma.call("quote", { ...quoteArgs, ...(requestId ? { requestId } : {}) }, undefined, signal)).structured as {
+              quoteId: string;
+              requestId: string;
+              expires: string;
+              priceCents: number;
+              price: string;
+            };
+            price = quote.priceCents;
+            bal = await balance();
+            const refusal = checkAffordable(bal, price);
+            if (refusal) return text(refusal.text, true); // no card: it could never be approved
+
+            // The cap is applied here, where money is spent: the stored setting can be edited by hand.
+            const autoUnder = Math.min(config.autoApproveUnderCents, 100, bal.limitCents ?? 0);
+            if (!requestId && price < autoUnder) {
+              approvedBy = "auto";
+            } else {
+              const payload: ApprovalPayload = {
+                modelName: model.name,
+                modelId,
+                workflow,
+                kind: model.kind,
+                prompt,
+                priceCents: price,
+                budget: toBudget(bal),
+                after: {
+                  spentCents: bal.spentCents + price,
+                  leftCents: (bal.leftCents ?? 0) - price,
+                  balanceCents: bal.availableCents - price,
+                },
               };
-              store.upsertTake(stuck);
-              changed(threadId);
+              const answer = await bb.ui.requestInput(
+                {
+                  threadId,
+                  rendererId: "approve-price",
+                  title: `${model.name} · ${quote.price}`,
+                  payload,
+                  presentation: { label: { pending: `Waiting for approval of ${quote.price}`, completed: `Approved ${quote.price}` } },
+                  describeSubmission: (value) => ({
+                    title: (value as { approved?: boolean })?.approved ? `Approved ${quote.price} for ${model.name}` : "Declined",
+                  }),
+                },
+                { signal },
+              );
+              if (answer.outcome !== "submitted" || !(answer.value as { approved?: boolean } | null)?.approved)
+                return text("Declined. Nothing was charged. Don't retry unless the person asks.", true);
+              approvedBy = "person";
             }
-            throw e;
+
+            // The cap is exactly the approved price: Forma refuses anything above it.
+            try {
+              if (Date.parse(quote.expires) <= Date.now())
+                throw new FormaError("QUOTE_EXPIRED", "The quote expired.");
+              submitted = true;
+              res = await forma.call("generate", { quoteId: quote.quoteId, maxCostCents: price }, undefined, signal);
+              break;
+            } catch (e) {
+              if (e instanceof FormaError && e.code === "QUOTE_EXPIRED") {
+                submitted = false;
+                if (requestId) return text("The refreshed quote expired. Nothing was charged. (QUOTE_EXPIRED)", true);
+                requestId = quote.requestId;
+                continue;
+              }
+              if (e instanceof FormaError && e.code === "UNKNOWN_OUTCOME" && typeof e.extra.jobId === "string") {
+                const stuck: StoredTake = {
+                  jobId: e.extra.jobId, threadId, modelId, modelName: model.name, prompt, workflow, kind: model.kind,
+                  priceCents: price, status: "unknown", createdAt: Date.now(), approvedBy, savedPath: null,
+                  error: refusalText(e),
+                };
+                store.upsertTake(stuck);
+                changed(threadId);
+              }
+              throw e;
+            }
           }
           take = {
             jobId: res.structured.jobId, threadId, modelId, modelName: model.name, prompt, workflow, kind: model.kind,

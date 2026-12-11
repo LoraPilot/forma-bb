@@ -116,13 +116,14 @@ test("video: pending generate is polled until completed and the file is cached",
   let polls = 0;
   const { h, forma } = await setup(
     base(40, {
-      get_model: () => model({ kind: "video" }),
+      get_model: () => model({ kind: "video", workflows: ["text-to-video"] }),
       generate: () => ok({ jobId: JOB, status: "IN_PROGRESS", priceCents: 40 }),
       get_job: () => (++polls < 3 ? ok({ jobId: JOB, status: "IN_PROGRESS" }) : completed(40, { url: "https://media.example/v.mp4" }, [])),
     }),
     { media: { "https://media.example/v.mp4": () => new Response("video-bytes", { headers: { "content-type": "video/mp4" } }) } },
   );
-  const r: any = await generate(h, { workflow: "text-to-video" }, { approved: true });
+  const r: any = await generate(h, {}, { approved: true });
+  assert.equal(forma.callsTo("quote")[0]!.args.workflow, "text-to-video");
   assert.ok(!r.isError);
   assert.equal(forma.callsTo("get_job").length, 3);
   assert.equal(forma.mediaRequests.length, 1);
@@ -203,4 +204,55 @@ test("a 5xx after submitting never invites a retry either", async () => {
   assert.equal(result.isError, true);
   assert.match(textOf(result), /may be running\. Don't retry/);
   assert.doesNotMatch(textOf(result), /try again/);
+});
+
+test("multi-workflow models need an explicit workflow before quoting", async () => {
+  const workflows = ["text-to-image", "image-to-image"];
+  const { h, forma } = await setup(base(5, { get_model: () => model({ workflows }) }), { settings: { autoApproveUnderCents: 10 } });
+  const missing = await generate(h, {});
+  assert.equal(missing.isError, true);
+  for (const workflow of workflows) assert.ok(textOf(missing).includes(workflow));
+  assert.equal(forma.callsTo("quote").length, 0);
+  assert.equal(forma.callsTo("generate").length, 0);
+
+  const chosen = await generate(h, { workflow: "image-to-image" });
+  assert.ok(!chosen.isError);
+  assert.equal(forma.callsTo("quote")[0]!.args.workflow, "image-to-image");
+});
+
+for (const expiry of ["before submit", "server refusal"]) {
+  test(`expired quote (${expiry}): reuse request ID and approve the refreshed price`, async () => {
+    const { h, forma } = await setup(base(5, {
+      quote: ({ requestId }: any) => requestId
+        ? quote(8, "q-2")
+        : quote(5, "q-1", expiry === "before submit" ? new Date(0).toISOString() : undefined),
+      generate: ({ quoteId }: any) => quoteId === "q-1"
+        ? refuse("QUOTE_EXPIRED", "Expired", { retryable: true })
+        : completed(8),
+    }), { settings: { autoApproveUnderCents: 10 } });
+    const run = generate(h, { inputs: { size: "1024*1024" } });
+    await until(() => h.inspection.pendingInteractions.length > 0);
+    const card = h.inspection.pendingInteractions[0] as any;
+    assert.equal(card.payload.priceCents, 8);
+    const first = forma.callsTo("quote")[0]!.args;
+    assert.deepEqual(forma.callsTo("quote").map(c => c.args), [first, { ...first, requestId: "r-1" }]);
+    const initialSubmits = expiry === "before submit" ? [] : [{ quoteId: "q-1", maxCostCents: 5 }];
+    assert.deepEqual(forma.callsTo("generate").map(c => c.args), initialSubmits);
+    h.behavior.submitInteraction(card.id, { approved: true });
+    assert.ok(!(await run).isError);
+    assert.deepEqual(forma.callsTo("generate").map(c => c.args), [...initialSubmits, { quoteId: "q-2", maxCostCents: 8 }]);
+    assert.equal((await takesOf(h))[0].approvedBy, "person");
+  });
+}
+
+test("a second expiry stops after one refresh and reports that nothing was charged", async () => {
+  const { h, forma } = await setup(base(5, {
+    generate: () => refuse("QUOTE_EXPIRED", "Expired", { retryable: true }),
+  }), { settings: { autoApproveUnderCents: 10 } });
+  const result = await generate(h, {}, { approved: true });
+  assert.equal(result.isError, true);
+  assert.match(textOf(result), /Nothing was charged.*QUOTE_EXPIRED/);
+  assert.equal(forma.callsTo("quote").length, 2);
+  assert.equal(forma.callsTo("generate").length, 2);
+  assert.equal((await takesOf(h)).length, 0);
 });
